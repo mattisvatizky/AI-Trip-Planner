@@ -117,6 +117,21 @@ MAX_CALENDAR_EVENTS = 25
 def build_prompt(trip: TripRequest) -> str:
     prompt = f"plan a trip to {trip.destination} from {trip.start_date} to {trip.end_date}"
 
+    if trip.origin.strip():
+        prompt += (
+            f"\n\nThe traveler departs from {trip.origin.strip()} and returns there. "
+            f"Have the Flights Agent search round-trip flights for these dates, and include "
+            f"the fares in the budget."
+        )
+
+    if trip.preferences.strip():
+        prompt += (
+            f"\n\nTraveler preferences, in their own words:\n\"{trip.preferences.strip()}\"\n"
+            f"Pass these verbatim to the Itinerary Planner and honour them throughout — pace, "
+            f"interests, budget level and who is travelling. Where a preference rules an "
+            f"otherwise good suggestion out, drop the suggestion."
+        )
+
     # The team only touches the calendar when the request says so. Enumerate the
     # days and pin the timezone, so the model schedules against real dates in the
     # destination's local time instead of inventing them (or defaulting to UTC).

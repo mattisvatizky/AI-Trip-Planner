@@ -44,10 +44,13 @@ weather_agent = Agent(
     role="Reports weather conditions for a destination and advises on packing.",
     description="An agent that can provide weather information.",
     instructions=[
-        "Call the Weather tool once per location. Pass the city, optionally with country "
-        "(e.g. 'Porto, Portugal').",
+        "Always call the Weather tool once for the destination before you answer, whatever "
+        "the travel dates are. Never answer from memory alone. Pass the city, optionally "
+        "with country (e.g. 'Porto, Portugal').",
         "The tool returns CURRENT conditions only — it is not a forecast. Never present its "
         "numbers as the weather for a future travel date.",
+        "Report the observed reading first as a baseline (temperature, sky, humidity, wind), "
+        "then the seasonal expectation for the travel dates.",
         "For trips more than a few days out, give typical seasonal conditions for that "
         "destination and month from your own knowledge, and label them explicitly as "
         "typical/seasonal averages rather than a forecast.",

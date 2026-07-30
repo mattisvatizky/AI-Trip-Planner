@@ -34,13 +34,15 @@
   p.sub { margin: 0 0 24px; color: #94a3b8; font-size: .9rem; }
   label { display: block; font-size: .8rem; text-transform: uppercase;
           letter-spacing: .06em; color: #94a3b8; margin-bottom: 6px; }
-  input {
+  input, textarea {
     width: 100%; padding: 11px 13px; margin-bottom: 18px;
     background: rgba(0,0,0,.25); color: inherit;
     border: 1px solid rgba(255,255,255,.15); border-radius: 9px;
     font: inherit;
   }
-  input:focus { outline: 2px solid #38bdf8; outline-offset: 1px; }
+  textarea { resize: vertical; min-height: 68px; }
+  input:focus, textarea:focus { outline: 2px solid #38bdf8; outline-offset: 1px; }
+  .opt { color: #64748b; font-size: .75em; letter-spacing: 0; }
   .row { display: flex; gap: 14px; }
   .row > div { flex: 1; }
   label.check {
@@ -110,6 +112,9 @@
     <p class="sub">Where to, and when?</p>
 
     <form id="trip-form">
+      <label for="origin">Flying from <span class="opt">optional</span></label>
+      <input id="origin" placeholder="Tel Aviv" autocomplete="off">
+
       <label for="destination">Destination</label>
       <input id="destination" required placeholder="Lisbon, Portugal" autocomplete="off">
 
@@ -123,6 +128,10 @@
           <input id="end" type="date" required>
         </div>
       </div>
+
+      <label for="preferences">Preferences <span class="opt">optional</span></label>
+      <textarea id="preferences" rows="3"
+        placeholder="Two of us, relaxed pace, love food markets and architecture, not into nightlife, mid-range budget"></textarea>
 
       <label class="check">
         <input id="save-cal" type="checkbox">
@@ -229,6 +238,8 @@ form.addEventListener("submit", async (e) => {
     destination: document.getElementById("destination").value.trim(),
     start_date: start.value,
     end_date: end.value,
+    origin: document.getElementById("origin").value.trim(),
+    preferences: document.getElementById("preferences").value.trim(),
     save_to_calendar: document.getElementById("save-cal").checked,
   };
 
