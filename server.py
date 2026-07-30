@@ -4,7 +4,8 @@ Receives a trip request from the frontend and echoes back a confirmation.
 Planning logic goes here later.
 """
 
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone as dt_timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from dotenv import load_dotenv
 from fastapi import FastAPI
@@ -21,7 +22,8 @@ from agno_agents.local_expert_agent import local_expert_agent
 from agno_agents.budget_agent import budget_advisor_agent
 from agno_agents.itinerary_agent import itinerary_planner_agent
 from agno_agents.calendar_agent import calendar_agent
-from models import TripRequest
+from agno_agents.itinerary_extractor import itinerary_extractor_agent
+from models import Itinerary, TripRequest
 
 # Loads .env into os.environ. OpenAI/agno read OPENAI_API_KEY from there.
 load_dotenv()
@@ -161,9 +163,101 @@ def build_prompt(trip: TripRequest) -> str:
     return prompt
 
 
+def ics_escape(text: str) -> str:
+    """Escape a value for iCalendar (RFC 5545 section 3.3.11)."""
+    return (
+        (text or "")
+        .replace("\\", "\\\\")
+        .replace(";", "\\;")
+        .replace(",", "\\,")
+        .replace("\r\n", "\\n")
+        .replace("\n", "\\n")
+    )
+
+
+def fold(line: str) -> str:
+    """Wrap a content line at 75 octets, continuations prefixed with a space."""
+    out, current = [], line
+    while len(current.encode()) > 75:
+        cut = 75
+        while len(current[:cut].encode()) > 75:
+            cut -= 1
+        out.append(current[:cut])
+        current = " " + current[cut:]
+    out.append(current)
+    return "\r\n".join(out)
+
+
+def build_ics(itinerary: Itinerary, trip: TripRequest) -> str:
+    """Render events as an iCalendar file, times converted to UTC.
+
+    UTC avoids shipping a VTIMEZONE block: a bare TZID is not valid on its own
+    and clients disagree on how to read it.
+    """
+    try:
+        tz = ZoneInfo(itinerary.timezone or "UTC")
+    except (ZoneInfoNotFoundError, ValueError):
+        tz = ZoneInfo("UTC")
+
+    stamp = datetime.now(dt_timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+    def as_utc(value: datetime) -> str:
+        aware = value.replace(tzinfo=tz) if value.tzinfo is None else value
+        return aware.astimezone(dt_timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+    lines = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//AI Trip Planner//EN",
+        "CALSCALE:GREGORIAN",
+        "METHOD:PUBLISH",
+        f"X-WR-CALNAME:{ics_escape(f'Trip to {trip.destination}')}",
+    ]
+
+    for index, event in enumerate(itinerary.events, start=1):
+        lines += [
+            "BEGIN:VEVENT",
+            f"UID:{trip.start_date}-{index}-trip-planner@localhost",
+            f"DTSTAMP:{stamp}",
+            f"DTSTART:{as_utc(event.start)}",
+            f"DTEND:{as_utc(event.end)}",
+            fold(f"SUMMARY:{ics_escape(event.title)}"),
+        ]
+        if event.location:
+            lines.append(fold(f"LOCATION:{ics_escape(event.location)}"))
+        if event.notes:
+            lines.append(fold(f"DESCRIPTION:{ics_escape(event.notes)}"))
+        lines.append("END:VEVENT")
+
+    lines.append("END:VCALENDAR")
+    return "\r\n".join(lines) + "\r\n"
+
+
+def extract_itinerary(plan: str, trip: TripRequest) -> Itinerary | None:
+    """Turn the finished plan into typed events. Never fail the request over this."""
+    try:
+        result = itinerary_extractor_agent.run(
+            f"Destination: {trip.destination}\n"
+            f"Trip dates: {trip.start_date} to {trip.end_date}\n\n"
+            f"Plan:\n{plan}",
+            stream=False,
+        )
+        return result.content if isinstance(result.content, Itinerary) else None
+    except Exception as exc:                      # noqa: BLE001 - export is optional
+        print(f"\n  !! itinerary extraction failed: {exc}", flush=True)
+        return None
+
+
 @app.post("/api/trip")
 def plan_trip(trip: TripRequest) -> dict:
     result = run_team_streaming(build_prompt(trip))
+
+    # Build the .ics inline so the client needs no second round trip and the
+    # server keeps no per-request state.
+    itinerary = extract_itinerary(result.content, trip)
+    events = itinerary.events if itinerary else []
+    print(f"  → itinerary export: {len(events)} events", flush=True)
+
     return {
         "status": "ok",
         "destination": trip.destination,
@@ -173,6 +267,8 @@ def plan_trip(trip: TripRequest) -> dict:
         "members_used": [
             m.agent_name for m in (result.member_responses or []) if m.agent_name
         ],
+        "ics": build_ics(itinerary, trip) if events else None,
+        "ics_event_count": len(events),
     }
 
 

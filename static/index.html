@@ -69,6 +69,18 @@
   }
   .trip-head h2 { margin: 0; font-size: 1.35rem; }
   .trip-head .dates { color: #94a3b8; font-size: .9rem; }
+  .export {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+    margin-top: 20px; padding-top: 18px;
+    border-top: 1px solid rgba(255,255,255,.12);
+  }
+  .export button {
+    width: auto; padding: 10px 16px; font-size: .9rem;
+    background: rgba(56,189,248,.15); color: #7dd3fc;
+    border: 1px solid rgba(56,189,248,.45);
+  }
+  .export button:hover { background: rgba(56,189,248,.28); }
+  .export .hint { font-size: .8rem; color: #94a3b8; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px;
            padding-top: 16px; border-top: 1px solid rgba(255,255,255,.12); }
   .chip {
@@ -228,6 +240,15 @@ function render(html) {
   out.classList.add("shown");
 }
 
+function downloadFile(filename, text, mime) {
+  const url = URL.createObjectURL(new Blob([text], { type: mime }));
+  const a = Object.assign(document.createElement("a"), { href: url, download: filename });
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
   btn.disabled = true;
@@ -263,9 +284,23 @@ form.addEventListener("submit", async (e) => {
           · ${nights} night${nights === 1 ? "" : "s"}</span>
       </div>
       <div class="md">${md(data.plan ?? "_No plan returned._")}</div>
+      ${data.ics ? `<div class="export">
+        <button type="button" id="dl-ics">Download itinerary (.ics)</button>
+        <span class="hint">${data.ics_event_count} events — opens in Google Calendar,
+          Apple Calendar or Outlook</span>
+      </div>` : ""}
       ${members.length ? `<div class="chips"><span class="lbl">Researched by</span>
         ${members.map((m) => `<span class="chip">${esc(m)}</span>`).join("")}</div>` : ""}
     `);
+
+    if (data.ics) {
+      document.getElementById("dl-ics").addEventListener("click", () => {
+        const slug = data.destination.toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+        downloadFile(`trip-${slug}-${data.start_date}.ics`,
+                     data.ics, "text/calendar;charset=utf-8");
+      });
+    }
   } catch (err) {
     render(`<div class="status err">Error: ${esc(err.message)}</div>`);
   } finally {
