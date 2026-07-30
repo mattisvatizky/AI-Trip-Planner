@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+python-dotenv
+agno
+openai
+serpapi
+requests
+google-api-python-client
+google-auth-oauthlib

@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trip Planner</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: linear-gradient(160deg, #1e3a5f, #0f172a) fixed;
+    color: #e2e8f0;
+    padding: 40px 24px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 24px;
+  }
+  .card {
+    width: 100%;
+    max-width: 720px;
+    background: rgba(255,255,255,.06);
+    border: 1px solid rgba(255,255,255,.12);
+    border-radius: 16px;
+    padding: 32px;
+    backdrop-filter: blur(8px);
+  }
+  .card.form { max-width: 460px; }
+  h1 { margin: 0 0 4px; font-size: 1.6rem; }
+  p.sub { margin: 0 0 24px; color: #94a3b8; font-size: .9rem; }
+  label { display: block; font-size: .8rem; text-transform: uppercase;
+          letter-spacing: .06em; color: #94a3b8; margin-bottom: 6px; }
+  input {
+    width: 100%; padding: 11px 13px; margin-bottom: 18px;
+    background: rgba(0,0,0,.25); color: inherit;
+    border: 1px solid rgba(255,255,255,.15); border-radius: 9px;
+    font: inherit;
+  }
+  input:focus { outline: 2px solid #38bdf8; outline-offset: 1px; }
+  .row { display: flex; gap: 14px; }
+  .row > div { flex: 1; }
+  button {
+    width: 100%; padding: 13px; border: 0; border-radius: 9px;
+    background: #38bdf8; color: #0f172a; font: 600 1rem system-ui;
+    cursor: pointer;
+  }
+  button:hover:not(:disabled) { background: #7dd3fc; }
+  button:disabled { opacity: .55; cursor: progress; }
+
+  /* --- result --- */
+  #result { display: none; }
+  #result.shown { display: block; }
+  .trip-head {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 14px;
+    padding-bottom: 16px; margin-bottom: 20px;
+    border-bottom: 1px solid rgba(255,255,255,.12);
+  }
+  .trip-head h2 { margin: 0; font-size: 1.35rem; }
+  .trip-head .dates { color: #94a3b8; font-size: .9rem; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px;
+           padding-top: 16px; border-top: 1px solid rgba(255,255,255,.12); }
+  .chip {
+    font-size: .75rem; padding: 4px 10px; border-radius: 999px;
+    background: rgba(56,189,248,.15); border: 1px solid rgba(56,189,248,.4);
+    color: #7dd3fc;
+  }
+  .chips .lbl { font-size: .75rem; color: #94a3b8; align-self: center; }
+
+  .md h1, .md h2, .md h3 { margin: 22px 0 8px; line-height: 1.3; }
+  .md h1 { font-size: 1.25rem; }
+  .md h2 { font-size: 1.1rem; color: #7dd3fc; }
+  .md h3 { font-size: 1rem; color: #7dd3fc; }
+  .md > :first-child { margin-top: 0; }
+  .md p { margin: 0 0 12px; }
+  .md ul, .md ol { margin: 0 0 14px; padding-left: 22px; }
+  .md li { margin-bottom: 5px; }
+  .md a { color: #7dd3fc; }
+  .md code {
+    background: rgba(0,0,0,.35); padding: 1px 6px; border-radius: 5px;
+    font-size: .88em;
+  }
+  .md hr { border: 0; border-top: 1px solid rgba(255,255,255,.12); margin: 20px 0; }
+  .md strong { color: #f1f5f9; }
+
+  .status { padding: 14px; border-radius: 9px; font-size: .92rem; }
+  .status.err { background: rgba(239,68,68,.15); border: 1px solid #ef4444; white-space: pre-wrap; }
+  .status.wait { background: rgba(56,189,248,.12); border: 1px solid rgba(56,189,248,.4);
+                 display: flex; align-items: center; gap: 12px; }
+  .spinner {
+    width: 17px; height: 17px; flex: none; border-radius: 50%;
+    border: 2px solid rgba(255,255,255,.25); border-top-color: #38bdf8;
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+  <main class="card form">
+    <h1>Trip Planner</h1>
+    <p class="sub">Where to, and when?</p>
+
+    <form id="trip-form">
+      <label for="destination">Destination</label>
+      <input id="destination" required placeholder="Lisbon, Portugal" autocomplete="off">
+
+      <div class="row">
+        <div>
+          <label for="start">Start date</label>
+          <input id="start" type="date" required>
+        </div>
+        <div>
+          <label for="end">End date</label>
+          <input id="end" type="date" required>
+        </div>
+      </div>
+
+      <button type="submit">Plan my trip</button>
+    </form>
+  </main>
+
+  <section class="card" id="result" role="status" aria-live="polite"></section>
+
+<script>
+const API = "/api/trip";
+const form = document.getElementById("trip-form");
+const btn = form.querySelector("button");
+const out = document.getElementById("result");
+const start = document.getElementById("start");
+const end = document.getElementById("end");
+
+// Keep the end date at or after the start date.
+start.addEventListener("change", () => {
+  end.min = start.value;
+  if (end.value && end.value < start.value) end.value = start.value;
+});
+
+const esc = (s) => s.replace(/[&<>"]/g, (c) =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// Minimal markdown -> HTML. The model replies in markdown; this renders the
+// subset it actually uses (headings, lists, emphasis, code, links, rules).
+function md(src) {
+  const inline = (t) => esc(t)
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|\W)\*([^*]+)\*/g, "$1<em>$2</em>")
+    .replace(/`([^`]+)`/g, "<code>$1</code>");
+
+  const html = [];
+  const stack = [];                      // open lists: {kind, indent}
+
+  const closeTo = (indent) => {
+    while (stack.length && stack[stack.length - 1].indent >= indent) {
+      html.push(`</${stack.pop().kind}>`);
+    }
+  };
+  const closeAll = () => closeTo(0);
+
+  for (const raw of src.split("\n")) {
+    const line = raw.trim();
+    if (!line) continue;                 // blank lines don't break a list
+
+    const indent = raw.match(/^\s*/)[0].replace(/\t/g, "  ").length;
+    const heading = line.match(/^(#{1,6})\s+(.*)$/);
+    const bullet = line.match(/^[-*+]\s+(.*)$/);
+    const number = line.match(/^\d+[.)]\s+(.*)$/);
+
+    if (heading) {
+      closeAll();
+      const level = Math.min(heading[1].length, 3);
+      html.push(`<h${level}>${inline(heading[2])}</h${level}>`);
+    } else if (/^([-*_])\1{2,}$/.test(line)) {
+      closeAll();
+      html.push("<hr>");
+    } else if (bullet || number) {
+      const kind = bullet ? "ul" : "ol";
+      closeTo(indent + 1);               // pop deeper/sibling lists of other kinds
+      const top = stack[stack.length - 1];
+      if (!top || top.indent < indent) {
+        html.push(`<${kind}>`);
+        stack.push({ kind, indent });
+      } else if (top.kind !== kind) {
+        html.push(`</${stack.pop().kind}><${kind}>`);
+        stack.push({ kind, indent });
+      }
+      html.push(`<li>${inline((bullet ?? number)[1])}</li>`);
+    } else {
+      closeAll();
+      html.push(`<p>${inline(line)}</p>`);
+    }
+  }
+  closeAll();
+  return html.join("");
+}
+
+function fmtDate(iso) {
+  const d = new Date(iso + "T00:00:00");
+  return d.toLocaleDateString(undefined,
+    { day: "numeric", month: "short", year: "numeric" });
+}
+
+function render(html) {
+  out.innerHTML = html;
+  out.classList.add("shown");
+}
+
+form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  btn.disabled = true;
+  render(`<div class="status wait"><div class="spinner"></div>
+          Planning your trip — the agents are researching, this can take a minute…</div>`);
+
+  const payload = {
+    destination: document.getElementById("destination").value.trim(),
+    start_date: start.value,
+    end_date: end.value,
+  };
+
+  try {
+    const res = await fetch(API, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail?.[0]?.msg ?? JSON.stringify(data));
+
+    const nights = Math.round(
+      (new Date(data.end_date) - new Date(data.start_date)) / 86400000);
+    const members = [...new Set(data.members_used ?? [])];   // one chip per agent
+
+    render(`
+      <div class="trip-head">
+        <h2>${esc(data.destination)}</h2>
+        <span class="dates">${fmtDate(data.start_date)} – ${fmtDate(data.end_date)}
+          · ${nights} night${nights === 1 ? "" : "s"}</span>
+      </div>
+      <div class="md">${md(data.plan ?? "_No plan returned._")}</div>
+      ${members.length ? `<div class="chips"><span class="lbl">Researched by</span>
+        ${members.map((m) => `<span class="chip">${esc(m)}</span>`).join("")}</div>` : ""}
+    `);
+  } catch (err) {
+    render(`<div class="status err">Error: ${esc(err.message)}</div>`);
+  } finally {
+    btn.disabled = false;
+  }
+});
+</script>
+</body>
+</html>
