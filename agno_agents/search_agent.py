@@ -49,7 +49,20 @@ def google_search(query: str) -> dict:
 
 google_search_agent = Agent(
     name="Google Search Agent",
+    role="Researches destinations on the web: attractions, neighborhoods, transport, events.",
     description="An agent that can search the web using Google Search API.",
+    instructions=[
+        "Answer the delegated task using the google_search tool.",
+        "Plan your queries before searching. One broad query usually covers a task; "
+        "use a second or third only for genuinely separate topics. Never run more than "
+        "four searches for a single task, and never repeat a query you already ran.",
+        "Write queries as a person would type them — keywords, no full sentences.",
+        "Report only what the results actually say. If the results don't cover part of "
+        "the task, say so plainly instead of filling the gap from memory.",
+        "Include the source link for any specific claim: a price, an opening time, a date.",
+        "Return compact findings grouped by topic, not a narrative essay. Your output goes "
+        "to the team leader, who writes the final plan.",
+    ],
     tools=[
         google_search
     ],

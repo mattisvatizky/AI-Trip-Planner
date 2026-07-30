@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Trip Planner</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><text y='14' font-size='14'>&#127961;</text></svg>">
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -42,6 +43,12 @@
   input:focus { outline: 2px solid #38bdf8; outline-offset: 1px; }
   .row { display: flex; gap: 14px; }
   .row > div { flex: 1; }
+  label.check {
+    display: flex; align-items: center; gap: 9px; margin: 0 0 20px;
+    font-size: .85rem; text-transform: none; letter-spacing: 0;
+    color: #cbd5e1; cursor: pointer;
+  }
+  label.check input { width: auto; margin: 0; accent-color: #38bdf8; cursor: pointer; }
   button {
     width: 100%; padding: 13px; border: 0; border-radius: 9px;
     background: #38bdf8; color: #0f172a; font: 600 1rem system-ui;
@@ -116,6 +123,11 @@
           <input id="end" type="date" required>
         </div>
       </div>
+
+      <label class="check">
+        <input id="save-cal" type="checkbox">
+        <span>Save this trip to my Google Calendar</span>
+      </label>
 
       <button type="submit">Plan my trip</button>
     </form>
@@ -217,6 +229,7 @@ form.addEventListener("submit", async (e) => {
     destination: document.getElementById("destination").value.trim(),
     start_date: start.value,
     end_date: end.value,
+    save_to_calendar: document.getElementById("save-cal").checked,
   };
 
   try {

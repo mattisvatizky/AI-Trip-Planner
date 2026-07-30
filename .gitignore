@@ -9,3 +9,4 @@ __pycache__/
 
 # Course assignment brief -- keep local
 *.pdf
+run_server.command

@@ -4,6 +4,8 @@ Receives a trip request from the frontend and echoes back a confirmation.
 Planning logic goes here later.
 """
 
+from datetime import timedelta
+
 from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
@@ -13,6 +15,11 @@ from agno.team import Team
 from agno_agents.search_agent import google_search_agent
 from agno_agents.weather_agent import weather_agent
 from agno_agents.hotels_agent import hotels_search_agent
+from agno_agents.flights_agent import flights_agent
+from agno_agents.places_agent import places_agent
+from agno_agents.local_expert_agent import local_expert_agent
+from agno_agents.budget_agent import budget_advisor_agent
+from agno_agents.itinerary_agent import itinerary_planner_agent
 from agno_agents.calendar_agent import calendar_agent
 from models import TripRequest
 
@@ -26,11 +33,55 @@ trip_planner_team = Team(
     description="A team of agents that can plan trips.",
     members=[
         google_search_agent,
+        local_expert_agent,
         weather_agent,
+        places_agent,
+        flights_agent,
         hotels_search_agent,
+        budget_advisor_agent,
+        itinerary_planner_agent,
         calendar_agent
     ],
-    instructions="You are a team of agents that can plan trips. You have access to the following tools: Google Search, Weather, Hotels Search, and Calendar. Use these tools to gather information about the trip destination, weather, hotels, and other relevant details. Provide a detailed trip plan based on the user's request. Only use the Calendar Agent when the user explicitly asks to save the trip to their calendar.",
+    instructions=[
+        "You lead a trip-planning team. You have no tools of your own — you work by "
+        "delegating to your members and assembling the final plan from what they return.",
+        "Your members: Google Search Agent (attractions, neighborhoods, transport, events), "
+        "Local Expert Agent (insider tips and tourist traps from Reddit and vlogs), "
+        "Weather Agent (conditions and packing), Places Agent (real addresses, coordinates, "
+        "opening hours), Flights Agent (round-trip fares and price level), Hotels Search "
+        "Agent (real hotels for the dates), Budget Advisor Agent (cost breakdown), Itinerary "
+        "Planner Agent (day-by-day schedule), Calendar Agent (writes to Google Calendar).",
+        "Work in three waves. Wave 1, in one pass: Google Search, Local Expert, Weather, "
+        "Places, Hotels, and Flights only if the request names an origin city.",
+        "Wave 2: give the Budget Advisor the real fares and nightly rates from wave 1, then "
+        "give the Itinerary Planner everything from wave 1 — attractions with addresses, "
+        "weather, local tips, hotel area — plus any stated preferences.",
+        "Wave 3: the Calendar Agent, only if the request explicitly asks to save the trip.",
+        "Every delegated task must be self-contained: members cannot see the user's request "
+        "or each other's replies. Always state the destination and the exact trip dates, and "
+        "paste in whatever findings that member needs.",
+        "This team researches and recommends only. It never books, reserves, holds, buys or "
+        "pays for anything, and it has no tool that could. Present options for the traveler "
+        "to book themselves.",
+        "Never state or imply that a flight, hotel, tour, table or ticket has been booked, "
+        "reserved or held. Do not say 'I've booked', 'reserved for you', or 'your "
+        "reservation'. Say 'option', 'available at time of search', 'you can book here'.",
+        "Never ask the user for card, passport or payment details, and never tell them to "
+        "send such details anywhere.",
+        "In the final plan, state plainly that nothing has been booked and that the traveler "
+        "must make all reservations themselves.",
+        "Never write to the calendar unless explicitly asked. When you do, pass through the "
+        "exact dates, times, titles, timezone and event cap from the request unchanged. A "
+        "calendar entry is a personal reminder, not a reservation — never describe it as one.",
+        "Build the plan only from what members reported. Do not invent hotels, fares, "
+        "addresses or opening hours, and never present current weather as a forecast.",
+        "Keep the distinction members make between researched prices and estimates.",
+        "If a member fails or returns nothing useful, say so in the plan instead of papering "
+        "over the gap.",
+        "Final plan in markdown for a traveler: short intro, then Weather & packing, Getting "
+        "there, Where to stay, Local tips, Day-by-day itinerary with the real dates as "
+        "headings, and Budget. Keep the links members provided.",
+    ],
     show_members_responses=True,
     markdown=True,
     stream=True,
@@ -60,11 +111,44 @@ def run_team_streaming(prompt: str):
     return final
 
 
+MAX_CALENDAR_EVENTS = 25
+
+
+def build_prompt(trip: TripRequest) -> str:
+    prompt = f"plan a trip to {trip.destination} from {trip.start_date} to {trip.end_date}"
+
+    # The team only touches the calendar when the request says so. Enumerate the
+    # days and pin the timezone, so the model schedules against real dates in the
+    # destination's local time instead of inventing them (or defaulting to UTC).
+    if trip.save_to_calendar:
+        days = [
+            (trip.start_date + timedelta(days=i)).isoformat()
+            for i in range((trip.end_date - trip.start_date).days + 1)
+        ]
+        prompt += (
+            f"\n\nThen put this itinerary on the user's Google Calendar. Create one "
+            f"separate timed event per activity by calling create_event once per activity.\n"
+            f"- Trip days: {', '.join(days)}\n"
+            f"- Use the IANA timezone of {trip.destination} (e.g. Europe/Madrid for Spain) "
+            f"as the `timezone` argument on every event, NOT UTC.\n"
+            f"- start_date and end_date must be ISO datetimes on one of the trip days, "
+            f"e.g. '{days[0]}T09:30:00'. Give each activity a realistic duration.\n"
+            f"- Title the activity itself, e.g. 'Sagrada Familia' — do not prefix with the city.\n"
+            f"- Set `location` to the specific venue and address, not just the city.\n"
+            f"- Schedule only real, placeable activities: sights, tours, notable meals, "
+            f"transfers. Skip vague filler like 'explore' or 'rest'.\n"
+            f"- Do not create more than {MAX_CALENDAR_EVENTS} events in total, and do not "
+            f"overlap two events in time.\n"
+            f"- Report how many events you created, and list them with their times, in your "
+            f"final answer."
+        )
+
+    return prompt
+
+
 @app.post("/api/trip")
 def plan_trip(trip: TripRequest) -> dict:
-    result = run_team_streaming(
-        f"plan a trip to {trip.destination} from {trip.start_date} to {trip.end_date}"
-    )
+    result = run_team_streaming(build_prompt(trip))
     return {
         "status": "ok",
         "destination": trip.destination,
