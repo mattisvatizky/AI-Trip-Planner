@@ -6,3 +6,6 @@ __pycache__/
 *.pyc
 .DS_Store
 .claude/settings.local.json
+
+# Course assignment brief -- keep local
+*.pdf
